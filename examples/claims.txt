@@ -1,0 +1,3 @@
+The fixture contains 12 fictional rows.
+The export includes a header and 12 data rows.
+One optional description field is blank in 2 records.
