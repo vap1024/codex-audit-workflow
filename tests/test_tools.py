@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -56,6 +58,67 @@ class AuditWorkflowTests(unittest.TestCase):
             (root / "report.md").write_text("An ordinary statement.", encoding="utf-8")
             (root / "claims.txt").write_text("An ordinary statement.", encoding="utf-8")
             self.assertEqual(check_claims.check_claims(root / "report.md", root / "claims.txt"), [])
+
+    def test_claim_does_not_match_inside_a_larger_number(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "report.md").write_text("112 records passed. [log](run.log)\n", encoding="utf-8")
+            (root / "claims.txt").write_text("12 records passed.\n", encoding="utf-8")
+            self.assertEqual(
+                check_claims.check_claims(root / "report.md", root / "claims.txt"),
+                ["12 records passed."],
+            )
+
+    def test_negative_claim_keeps_its_minus_sign(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "report.md").write_text("It was -5 degrees below baseline. [log](run.log)\n", encoding="utf-8")
+            (root / "claims.txt").write_text("- -5 degrees below baseline.\n", encoding="utf-8")
+            self.assertEqual(check_claims.check_claims(root / "report.md", root / "claims.txt"), [])
+            (root / "claims.txt").write_text("-5 degrees below baseline.\n", encoding="utf-8")
+            self.assertEqual(check_claims.check_claims(root / "report.md", root / "claims.txt"), [])
+
+    def test_missing_input_file_is_a_clean_cli_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "claims.txt").write_text("12 records passed.\n", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "check_claims.py"),
+                 str(root / "missing-report.md"), "--claims", str(root / "claims.txt")],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("missing-report.md", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+
+    def test_utf8_split_at_sample_boundary_still_counts_as_text(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            payload = b"a" * 8191 + "é".encode("utf-8") + b" tail\n"
+            (root / "notes.md").write_bytes(payload)
+            self.assertTrue(make_brief.is_text_file(root / "notes.md"))
+            self.assertIn("notes.md", make_brief.build_brief(root, 10))
+
+    def test_brief_excludes_its_own_output_file(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "README.md").write_text("# Demo", encoding="utf-8")
+            (root / "brief.md").write_text("# Stale brief", encoding="utf-8")
+            brief = make_brief.build_brief(root, 10, out=root / "brief.md")
+            self.assertIn("README.md", brief)
+            self.assertNotIn("brief.md", brief)
+
+    def test_make_brief_unwritable_out_is_a_clean_cli_error(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "README.md").write_text("# Demo", encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "make_brief.py"), str(root),
+                 "--out", str(root)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 2)
+            self.assertNotIn("Traceback", result.stderr)
 
 
 if __name__ == "__main__":

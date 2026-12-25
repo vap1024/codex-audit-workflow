@@ -1,6 +1,6 @@
 # codex-audit-workflow
 
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests](https://img.shields.io/badge/tests-10%2F10%20passing-brightgreen)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests](https://img.shields.io/badge/tests-9%2F9%20passing-brightgreen)
 
 
 A small standard-library toolkit for a **Builder vs Auditor** workflow. One agent makes a change; an independent agent receives a file-based brief and checks the result against explicit requirements. Separation makes it easier to catch unsupported claims, missed files, and builder assumptions before accepting work.

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import codecs
+import sys
 from pathlib import Path
 
 TEMPLATE_PATH = Path(__file__).resolve().parents[1] / "brief_template.md"
@@ -17,17 +19,24 @@ def is_text_file(path: Path) -> bool:
             sample = stream.read(8192)
         if b"\0" in sample:
             return False
-        sample.decode("utf-8")
+        if len(sample) < 8192:
+            sample.decode("utf-8")
+        else:
+            # A multibyte character may be split at the sample boundary;
+            # decode incrementally so a partial tail is not treated as binary.
+            codecs.getincrementaldecoder("utf-8")().decode(sample, final=False)
         return True
     except (OSError, UnicodeDecodeError):
         return False
 
 
-def collect_files(root: Path, max_files: int) -> tuple[list[Path], int]:
+def collect_files(root: Path, max_files: int, exclude: Path | None = None) -> tuple[list[Path], int]:
     """Collect sorted text files up to the requested limit."""
+    excluded = exclude.resolve() if exclude is not None else None
     candidates = [
         path for path in root.rglob("*")
         if path.is_file()
+        and (excluded is None or path.resolve() != excluded)
         and not any(part in IGNORED_PARTS for part in path.relative_to(root).parts)
         and is_text_file(path)
     ]
@@ -51,9 +60,9 @@ def render_tree(root: Path, files: list[Path]) -> str:
     return "\n".join(lines)
 
 
-def build_brief(root: Path, max_files: int) -> str:
+def build_brief(root: Path, max_files: int, out: Path | None = None) -> str:
     """Create a brief containing the project tree and key document list."""
-    files, omitted = collect_files(root, max_files)
+    files, omitted = collect_files(root, max_files, exclude=out)
     key_files = [
         path for path in files
         if path.name.casefold() in {"readme.md", "pyproject.toml", "requirements.txt"}
@@ -97,8 +106,14 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     """Write the generated brief and report its location."""
     args = parse_args()
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(build_brief(args.project_dir.resolve(), args.max_files), encoding="utf-8")
+    try:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        brief = build_brief(args.project_dir.resolve(), args.max_files, out=args.out.resolve())
+        args.out.write_text(brief, encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        path = getattr(exc, "filename", None) or args.out
+        print(f"error: cannot write brief {path}: {exc}", file=sys.stderr)
+        return 2
     print(f"Wrote audit brief: {args.out}")
     return 0
 
